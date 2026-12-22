@@ -24,7 +24,14 @@ bool parse_number(const std::string& s, double& out) {
     }
 }
 
-bool is_valid_date(const std::string& s) {
+std::string_view trim_view(std::string_view s) {
+    auto start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string_view::npos) return {};
+    auto end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
+bool is_valid_date(std::string_view s) {
     // Expected format: YYYY-MM-DD (exactly 10 chars)
     if (s.size() != 10) return false;
     if (s[4] != '-' || s[7] != '-') return false;
@@ -34,9 +41,11 @@ bool is_valid_date(const std::string& s) {
         if (!std::isdigit(static_cast<unsigned char>(s[i]))) return false;
     }
 
-    int year = std::stoi(s.substr(0, 4));
-    int month = std::stoi(s.substr(5, 2));
-    int day = std::stoi(s.substr(8, 2));
+    // Digits already checked above, so parse them directly (no substr/stoi allocations).
+    auto d = [&](int i) { return s[i] - '0'; };
+    int year = d(0) * 1000 + d(1) * 100 + d(2) * 10 + d(3);
+    int month = d(5) * 10 + d(6);
+    int day = d(8) * 10 + d(9);
 
     if (month < 1 || month > 12) return false;
     if (day < 1) return false;

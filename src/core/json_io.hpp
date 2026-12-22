@@ -26,4 +26,9 @@ LoadedData load_validation_json(const std::string& path);
 // Save JSON to file with indent
 void save_json(const std::string& path, const ordered_json& j);
 
+// Write the validate output (summary + per-transaction results) to `path`.
+// Byte-identical to save_json(path, serialize_output(summary, results)).
+void write_validation_json(const std::string& path, const ValidationSummary& summary,
+                           const std::vector<ValidationResult>& results);
+
 } // namespace regtech

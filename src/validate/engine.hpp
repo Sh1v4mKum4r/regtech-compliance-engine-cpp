@@ -21,4 +21,8 @@ struct ValidationOutput {
 ValidationOutput run_validation(const std::vector<Transaction>& transactions,
                                  const std::vector<Rule>& rules);
 
+// Same, but moves each transaction into its result instead of copying (the input is consumed).
+ValidationOutput run_validation(std::vector<Transaction>&& transactions,
+                                 const std::vector<Rule>& rules);
+
 } // namespace regtech

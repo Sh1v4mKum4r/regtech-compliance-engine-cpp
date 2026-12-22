@@ -30,14 +30,14 @@ std::vector<std::string> parse_csv_line(const std::string& line) {
             if (c == '"') {
                 in_quotes = true;
             } else if (c == ',') {
-                fields.push_back(field);
+                fields.push_back(std::move(field));
                 field.clear();
             } else {
                 field += c;
             }
         }
     }
-    fields.push_back(field);
+    fields.push_back(std::move(field));
     return fields;
 }
 
@@ -99,8 +99,9 @@ std::vector<Transaction> load_csv(const std::string& path) {
 
         std::vector<std::string> values = parse_csv_line(line);
         Transaction txn;
+        txn.reserve(headers.size());
         for (size_t i = 0; i < headers.size() && i < values.size(); i++) {
-            txn[headers[i]] = values[i];
+            txn[headers[i]] = std::move(values[i]);
         }
         transactions.push_back(std::move(txn));
     }

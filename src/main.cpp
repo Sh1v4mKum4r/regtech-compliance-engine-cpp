@@ -1,5 +1,7 @@
 #include <CLI/CLI.hpp>
 #include <iostream>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
 
 #include "core/types.hpp"
@@ -59,14 +61,26 @@ int main(int argc, char** argv) {
             regtech::generate_dataset(gen_cfg);
 
         } else if (val_cmd->parsed()) {
+            // REGTECH_TIMING=1 prints a per-phase breakdown to stderr (used by bench/bench.sh).
+            const bool timing = std::getenv("REGTECH_TIMING") != nullptr;
+            auto t0 = std::chrono::steady_clock::now();
+            auto lap = [&](const char* phase) {
+                if (!timing) return;
+                auto now = std::chrono::steady_clock::now();
+                std::cerr << "  " << phase << ": "
+                          << std::chrono::duration<double, std::milli>(now - t0).count() << " ms\n";
+                t0 = now;
+            };
             auto rules = regtech::load_rules(val_rules);
+            lap("load rules");
             auto transactions = regtech::load_csv(val_input);
-            auto output = regtech::run_validation(transactions, rules);
-            auto j = regtech::serialize_output(output.summary, output.results);
-
+            lap("read CSV");
+            auto output = regtech::run_validation(std::move(transactions), rules);
+            lap("validate");
             std::filesystem::create_directories(
                 std::filesystem::path(val_output).parent_path());
-            regtech::save_json(val_output, j);
+            regtech::write_validation_json(val_output, output.summary, output.results);
+            lap("write JSON");
 
             const auto& s = output.summary;
             std::cout << "Validated " << s.total_transactions

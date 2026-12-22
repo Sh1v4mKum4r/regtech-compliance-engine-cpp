@@ -5,7 +5,7 @@
 namespace regtech {
 
 std::optional<std::string> check_required(const Transaction& txn, const Rule& rule) {
-    std::string value = trim(get_field(txn, rule.field));
+    std::string_view value = trim_view(get_field(txn, rule.field));
     if (value.empty()) {
         return rule.message;
     }
@@ -13,7 +13,7 @@ std::optional<std::string> check_required(const Transaction& txn, const Rule& ru
 }
 
 std::optional<std::string> check_format(const Transaction& txn, const Rule& rule) {
-    std::string value = trim(get_field(txn, rule.field));
+    std::string_view value = trim_view(get_field(txn, rule.field));
 
     // Skip format checks on empty fields (caught by required rules)
     if (value.empty()) {
@@ -33,7 +33,7 @@ std::optional<std::string> check_format(const Transaction& txn, const Rule& rule
         }
     } else if (rule.check == "greater_than") {
         double num;
-        if (!parse_number(value, num)) {
+        if (!parse_number(std::string(value), num)) {
             return rule.message;
         }
         double threshold = 0.0;
@@ -58,7 +58,7 @@ std::optional<std::string> check_format(const Transaction& txn, const Rule& rule
 }
 
 std::optional<std::string> check_conditional(const Transaction& txn, const Rule& rule) {
-    std::string cond_value = trim(get_field(txn, rule.condition.field));
+    std::string_view cond_value = trim_view(get_field(txn, rule.condition.field));
 
     bool condition_met = false;
 
@@ -73,7 +73,7 @@ std::optional<std::string> check_conditional(const Transaction& txn, const Rule&
         return std::nullopt; // condition not met, rule doesn't apply
     }
 
-    std::string req_value = trim(get_field(txn, rule.required_field));
+    std::string_view req_value = trim_view(get_field(txn, rule.required_field));
     if (req_value.empty()) {
         return rule.message;
     }
@@ -83,8 +83,8 @@ std::optional<std::string> check_conditional(const Transaction& txn, const Rule&
 
 std::optional<std::string> check_cross_field(const Transaction& txn, const Rule& rule) {
     if (rule.check == "field_lte") {
-        std::string val_a = trim(get_field(txn, rule.field_a));
-        std::string val_b = trim(get_field(txn, rule.field_b));
+        std::string_view val_a = trim_view(get_field(txn, rule.field_a));
+        std::string_view val_b = trim_view(get_field(txn, rule.field_b));
 
         if (val_a.empty() || val_b.empty()) {
             return std::nullopt; // can't compare if either is missing

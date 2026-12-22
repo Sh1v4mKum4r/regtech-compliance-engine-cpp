@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unordered_map>
 #include <variant>
@@ -82,19 +83,23 @@ struct ValidationSummary {
 };
 
 // Helper to get a field from a transaction, returning empty string if missing
-inline std::string get_field(const Transaction& txn, const std::string& name) {
+// (returns a reference, so hot validation loops don't copy every field)
+inline const std::string& get_field(const Transaction& txn, const std::string& name) {
+    static const std::string empty;
     auto it = txn.find(name);
-    if (it != txn.end()) return it->second;
-    return "";
+    return it != txn.end() ? it->second : empty;
 }
 
 // Trim whitespace
 std::string trim(const std::string& s);
 
+// Trim whitespace without allocating (view into the original string)
+std::string_view trim_view(std::string_view s);
+
 // Parse a string to double, returns false if invalid
 bool parse_number(const std::string& s, double& out);
 
 // Check if a string is a valid YYYY-MM-DD date
-bool is_valid_date(const std::string& s);
+bool is_valid_date(std::string_view s);
 
 } // namespace regtech

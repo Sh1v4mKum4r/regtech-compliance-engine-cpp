@@ -9,7 +9,7 @@
 
 namespace regtech {
 
-using CheckFn = std::function<std::optional<std::string>(const Transaction&, const Rule&)>;
+using CheckFn = std::optional<std::string> (*)(const Transaction&, const Rule&);
 
 static const std::unordered_map<std::string, CheckFn> CATEGORY_HANDLERS = {
     {"required_field", check_required},
@@ -18,9 +18,22 @@ static const std::unordered_map<std::string, CheckFn> CATEGORY_HANDLERS = {
     {"cross_field", check_cross_field},
 };
 
-ValidationResult validate_transaction(const Transaction& txn,
-                                       const std::vector<Rule>& rules,
-                                       std::unordered_set<std::string>& seen_ids) {
+// Resolve each rule's handler once per run instead of once per transaction.
+static std::vector<CheckFn> resolve_handlers(const std::vector<Rule>& rules) {
+    std::vector<CheckFn> handlers;
+    handlers.reserve(rules.size());
+    for (const auto& rule : rules) {
+        auto it = CATEGORY_HANDLERS.find(rule.category);
+        handlers.push_back(it == CATEGORY_HANDLERS.end() ? nullptr : it->second);
+    }
+    return handlers;
+}
+
+static std::vector<ValidationError> check_transaction(const Transaction& txn,
+                                                      const std::vector<Rule>& rules,
+                                                      const std::vector<CheckFn>& handlers,
+                                                      std::unordered_set<std::string>& seen_ids,
+                                                      int& is_totv) {
     std::vector<ValidationError> errors;
 
     // 1. Global Integrity Check: V46 (Uniqueness)
@@ -40,14 +53,13 @@ ValidationResult validate_transaction(const Transaction& txn,
     }
 
     // 2. ToTV Determination
-    int is_totv = check_totv_algorithm(txn);
+    is_totv = check_totv_algorithm(txn);
 
     // 3. Rule-based Validation
-    for (const auto& rule : rules) {
-        auto it = CATEGORY_HANDLERS.find(rule.category);
-        if (it == CATEGORY_HANDLERS.end()) continue;
-
-        auto error_msg = it->second(txn, rule);
+    for (size_t r = 0; r < rules.size(); ++r) {
+        if (!handlers[r]) continue;
+        const auto& rule = rules[r];
+        auto error_msg = handlers[r](txn, rule);
         if (error_msg.has_value()) {
             errors.push_back({
                 rule.id,
@@ -59,26 +71,56 @@ ValidationResult validate_transaction(const Transaction& txn,
         }
     }
 
+    return errors;
+}
+
+static ValidationResult make_result(Transaction txn, std::vector<ValidationError> errors, int is_totv) {
     ValidationResult result;
-    result.transaction = txn;
+    result.transaction = std::move(txn);
     result.status = errors.empty() ? "Valid" : "Invalid";
     result.totv = is_totv;
     result.error_count = static_cast<int>(errors.size());
     result.errors = std::move(errors);
-
     return result;
 }
 
+ValidationResult validate_transaction(const Transaction& txn,
+                                       const std::vector<Rule>& rules,
+                                       std::unordered_set<std::string>& seen_ids) {
+    int is_totv = 0;
+    auto errors = check_transaction(txn, rules, resolve_handlers(rules), seen_ids, is_totv);
+    return make_result(txn, std::move(errors), is_totv);
+}
+
+static ValidationOutput run_validation_impl(std::vector<Transaction>& transactions,
+                                            const std::vector<Rule>& rules, bool consume);
+
 ValidationOutput run_validation(const std::vector<Transaction>& transactions,
                                  const std::vector<Rule>& rules) {
+    return run_validation_impl(const_cast<std::vector<Transaction>&>(transactions), rules, false);
+}
+
+ValidationOutput run_validation(std::vector<Transaction>&& transactions,
+                                 const std::vector<Rule>& rules) {
+    return run_validation_impl(transactions, rules, true);
+}
+
+// consume=true moves each transaction into its result instead of copying it (the input is left empty).
+static ValidationOutput run_validation_impl(std::vector<Transaction>& transactions,
+                                            const std::vector<Rule>& rules, bool consume) {
     auto start = std::chrono::high_resolution_clock::now();
 
+    const auto handlers = resolve_handlers(rules);
     std::unordered_set<std::string> seen_ids;
+    seen_ids.reserve(transactions.size());
     std::vector<ValidationResult> results;
     results.reserve(transactions.size());
 
-    for (const auto& txn : transactions) {
-        results.push_back(validate_transaction(txn, rules, seen_ids));
+    for (auto& txn : transactions) {
+        int is_totv = 0;
+        auto errors = check_transaction(txn, rules, handlers, seen_ids, is_totv);
+        results.push_back(consume ? make_result(std::move(txn), std::move(errors), is_totv)
+                                  : make_result(txn, std::move(errors), is_totv));
     }
 
     auto end = std::chrono::high_resolution_clock::now();

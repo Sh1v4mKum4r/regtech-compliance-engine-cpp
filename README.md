@@ -7,7 +7,7 @@
 
 > **High-performance C++ implementation of the RegTech Transaction Compliance Engine.**
 
-A single binary (about 2.3 MB) that validates financial transactions against MiFID II/MiFIR rules, generates AI-powered compliance explanations, and produces audit reports. It produces results identical to the Python version, about 2x faster end to end and about 17-19x faster on startup (see [Performance vs Python](#performance-vs-python)).
+A single binary (about 2.3 MB) that validates financial transactions against MiFID II/MiFIR rules, generates AI-powered compliance explanations, and produces audit reports. It produces results identical to the Python version, about 5x faster end to end and about 20x faster on startup (see [Performance vs Python](#performance-vs-python)).
 
 ---
 
@@ -180,16 +180,26 @@ Rules are defined in `rules.yaml` (shared with the Python version):
 
 Measured with `bench/bench.sh` on an Intel i5-10300H laptop (Arch Linux, Release build, `-O3`), on 100,000 synthetic
 transactions with a 15% error rate. Both validators reported identical results (15,527 errors with the same severity breakdown).
-Times are medians of 5 runs and vary by roughly 10-30% between sessions on a busy laptop.
+Times are medians of 5 runs; repeated sessions agreed within about 10%.
 
 | Metric | Python | C++ | Speed-up |
 |--------|--------|-----|----------|
-| End to end, 100k rows (read CSV, validate, write JSON) | 3.4-4.2 s | 1.9-2.1 s | about 2x |
-| Validation logic only (each tool's own timer) | 1.0-1.1 s | 0.4-0.5 s | about 2-3x |
-| Startup plus 10 rows | 72-123 ms | 4-7 ms | about 17-19x |
+| End to end, 100k rows (read CSV, validate, write JSON) | 3.8 s | 0.72 s | about 5.3x |
+| Validation logic only (each tool's own timer) | 1.1-1.2 s | 0.19-0.20 s | about 6x |
+| Startup plus 10 rows | 86 ms | 4 ms | about 21-23x |
 
-Most of the C++ end-to-end time is spent building and pretty-printing the JSON output with nlohmann/json, so streaming the
-output is the obvious next optimisation.
+### How it got there (profile first, then fix)
+
+The first C++ version was only about 2x faster end to end. `REGTECH_TIMING=1 regtech validate ...` prints a per-phase
+breakdown, which showed where the time went:
+
+| Phase (100k rows) | Before | After | Change |
+|-------------------|--------|-------|--------|
+| Write JSON | 1.1-2.0 s | 0.22 s | Stream the 69 MB output into one buffer instead of building a nlohmann DOM and pretty-printing it. Output is byte-identical. |
+| Validate | 0.39 s | 0.20 s | `get_field` returns a reference, checks trim `string_view`s, rule handlers are resolved once per run instead of once per row, date parsing avoids `substr`/`stoi`, and transactions are moved into results instead of copied. |
+| Read CSV | 0.20 s | 0.22 s | Fields are moved instead of copied and maps are pre-sized (roughly unchanged; it is now the next target). |
+
+Every change was checked against the previous build's output byte for byte, and all 41 tests still pass.
 
 Reproduce it:
 
