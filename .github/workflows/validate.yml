@@ -33,21 +33,45 @@ jobs:
     - name: Run Unit Tests
       run: cd build && ctest --output-on-failure
 
-    - name: Run Validation Pipeline
+    - name: Clean data must validate clean
+      if: github.event_name != 'workflow_dispatch'
+      run: |
+        ./build/regtech generate --count 500 --error-rate 0 --seed 42 --output .tmp/clean.csv
+        ./build/regtech validate --input .tmp/clean.csv --rules rules.yaml --output .tmp/clean_results.json
+        python3 -c "
+        import json, sys
+        s = json.load(open('.tmp/clean_results.json'))['summary']
+        print('Clean data:', s['invalid'], 'invalid,', s['severity_breakdown'])
+        sys.exit(1 if s['invalid'] else 0)
+        "
+
+    - name: Injected errors must be caught
+      if: github.event_name != 'workflow_dispatch'
+      run: |
+        ./build/regtech generate --count 500 --error-rate 0.15 --seed 42 --output .tmp/transactions.csv
+        ./build/regtech validate --input .tmp/transactions.csv --rules rules.yaml --output .tmp/validation_results.json
+        python3 -c "
+        import json, sys
+        s = json.load(open('.tmp/validation_results.json'))['summary']
+        print('Injected errors:', s['invalid'], 'invalid,', s['severity_breakdown'])
+        sys.exit(0 if s['invalid'] > 0 and s['severity_breakdown'].get('Critical', 0) > 0 else 1)
+        "
+
+    - name: Full pipeline (explain + report)
       run: |
         ./build/regtech generate --count 100 --error-rate ${{ github.event.inputs.error_rate || '0.1' }} --output .tmp/transactions.csv
         ./build/regtech validate --input .tmp/transactions.csv --rules rules.yaml --output .tmp/validation_results.json
         ./build/regtech explain --input .tmp/validation_results.json --output .tmp/explained.json
         ./build/regtech report --input .tmp/explained.json --output .tmp/report.xlsx
 
-    - name: Check for Critical Failures
+    - name: Compliance gate (manual runs only - fails on any Critical error)
+      if: github.event_name == 'workflow_dispatch'
       run: |
         python3 -c "
         import json, sys
-        data = json.load(open('.tmp/validation_results.json'))
-        criticals = data['summary']['severity_breakdown'].get('Critical', 0)
+        criticals = json.load(open('.tmp/validation_results.json'))['summary']['severity_breakdown'].get('Critical', 0)
         print(f'Critical errors: {criticals}')
-        sys.exit(1) if criticals > 0 else sys.exit(0)
+        sys.exit(1 if criticals else 0)
         "
 
     - name: Upload Report Artifact
