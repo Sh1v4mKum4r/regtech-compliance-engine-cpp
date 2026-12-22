@@ -1,0 +1,229 @@
+# MiFID II Transaction Validation Rules
+# Each rule has: id, category, field(s), condition, message
+
+schema:
+  fields:
+    - name: TransactionID
+      type: string
+    - name: ReportingDate
+      type: date
+    - name: TradeDate
+      type: date
+    - name: InstrumentType
+      type: string
+      allowed: [Equity, Bond, Derivative]
+    - name: ISIN
+      type: string
+    - name: InstrumentName
+      type: string
+    - name: BuySell
+      type: string
+      allowed: [Buy, Sell]
+    - name: Quantity
+      type: number
+    - name: Price
+      type: number
+    - name: Currency
+      type: string
+    - name: Venue
+      type: string
+    - name: ClientID
+      type: string
+    - name: CounterpartyID
+      type: string
+    - name: MaturityDate
+      type: date
+    - name: UnderlyingISIN
+      type: string
+    - name: TVTIC
+      type: string
+
+rules:
+  # Category A — Required Fields
+  - id: REQ-001
+    category: required_field
+    severity: Critical
+    field: TransactionID
+    message: "TransactionID is missing"
+
+  - id: REQ-002
+    category: required_field
+    severity: Critical
+    field: TradeDate
+    message: "TradeDate is missing"
+
+  - id: REQ-003
+    category: required_field
+    severity: Critical
+    field: InstrumentType
+    message: "InstrumentType is missing"
+
+  - id: REQ-004
+    category: required_field
+    severity: Critical
+    field: ISIN
+    message: "ISIN is missing"
+
+  - id: REQ-005
+    category: required_field
+    severity: Critical
+    field: BuySell
+    message: "BuySell indicator is missing"
+
+  - id: REQ-006
+    category: required_field
+    severity: Major
+    field: Quantity
+    message: "Quantity is missing"
+
+  - id: REQ-007
+    category: required_field
+    severity: Critical
+    field: Price
+    message: "Price is missing"
+
+  - id: REQ-008
+    category: required_field
+    severity: Major
+    field: Currency
+    message: "Currency is missing"
+
+  - id: REQ-009
+    category: required_field
+    severity: Major
+    field: ClientID
+    message: "ClientID is missing"
+
+  # Category B — Format / Value Rules
+  - id: FMT-001
+    category: format
+    severity: Major
+    field: ISIN
+    check: length_equals
+    value: 12
+    message: "ISIN must be exactly 12 characters"
+
+  - id: FMT-002
+    category: format
+    severity: Major
+    field: TradeDate
+    check: valid_date
+    message: "TradeDate is not a valid date (expected YYYY-MM-DD)"
+
+  - id: FMT-003
+    category: format
+    severity: Critical
+    field: Quantity
+    check: greater_than
+    value: 0
+    message: "Quantity must be greater than 0"
+
+  - id: FMT-004
+    category: format
+    severity: Critical
+    field: Price
+    check: greater_than
+    value: 0
+    message: "Price must be greater than 0"
+
+  - id: FMT-005
+    category: format
+    severity: Major
+    field: Currency
+    check: length_equals
+    value: 3
+    message: "Currency must be a 3-character ISO code"
+
+  - id: FMT-006
+    category: format
+    severity: Major
+    field: BuySell
+    check: in_set
+    value: [Buy, Sell]
+    message: "BuySell must be 'Buy' or 'Sell'"
+
+  - id: FMT-007
+    category: format
+    severity: Critical
+    field: InstrumentType
+    check: in_set
+    value: [Equity, Bond, Derivative]
+    message: "InstrumentType must be 'Equity', 'Bond', or 'Derivative'"
+
+  - id: FMT-008
+    category: format
+    severity: Major
+    field: ReportingDate
+    check: valid_date
+    message: "ReportingDate is not a valid date (expected YYYY-MM-DD)"
+
+  - id: FMT-009
+    category: format
+    severity: Major
+    field: MaturityDate
+    check: valid_date
+    message: "MaturityDate is not a valid date (expected YYYY-MM-DD)"
+
+  # Category C — Conditional Rules
+  - id: CND-001
+    category: conditional
+    severity: Major
+    condition:
+      field: InstrumentType
+      equals: Derivative
+    required_field: MaturityDate
+    message: "Derivative instrument requires MaturityDate"
+
+  - id: CND-002
+    category: conditional
+    severity: Major
+    condition:
+      field: InstrumentType
+      equals: Derivative
+    required_field: UnderlyingISIN
+    message: "Derivative instrument requires UnderlyingISIN"
+
+  - id: CND-003
+    category: conditional
+    severity: Major
+    condition:
+      field: InstrumentType
+      equals: Bond
+    required_field: MaturityDate
+    message: "Bond instrument requires MaturityDate"
+
+  # V44: Venue implies TVTIC
+  - id: V44
+    category: conditional
+    severity: Major
+    condition:
+      field: Venue
+      equals: POPULATED # Logic will check if field is not empty
+    required_field: TVTIC
+    message: "Traded on Venue (V44) requires Trading Venue Transaction Identification Code (TVTIC)"
+
+  # Category D — Cross-field Rules
+  - id: XFD-001
+    category: cross_field
+    severity: Major
+    check: field_lte
+    field_a: TradeDate
+    field_b: ReportingDate
+    message: "TradeDate must not be after ReportingDate"
+
+  - id: XFD-002
+    category: cross_field
+    severity: Major
+    check: field_lte
+    field_a: TradeDate
+    field_b: MaturityDate
+    message: "TradeDate must not be after MaturityDate"
+
+  - id: XFD-003
+    category: cross_field
+    severity: Minor
+    check: notional_threshold
+    field_a: Price
+    field_b: Quantity
+    threshold: 10000000
+    message: "Notional value (Price × Quantity) exceeds €10,000,000 threshold"

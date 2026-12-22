@@ -1,0 +1,58 @@
+name: RegTech C++ Compliance Check
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      error_rate:
+        description: 'Error Rate (0.0 - 1.0)'
+        required: true
+        default: '0.1'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake git zlib1g-dev
+
+    - name: Configure CMake
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+
+    - name: Build
+      run: cmake --build build --parallel $(nproc)
+
+    - name: Run Unit Tests
+      run: cd build && ctest --output-on-failure
+
+    - name: Run Validation Pipeline
+      run: |
+        ./build/regtech generate --count 100 --error-rate ${{ github.event.inputs.error_rate || '0.1' }} --output .tmp/transactions.csv
+        ./build/regtech validate --input .tmp/transactions.csv --rules rules.yaml --output .tmp/validation_results.json
+        ./build/regtech explain --input .tmp/validation_results.json --output .tmp/explained.json
+        ./build/regtech report --input .tmp/explained.json --output .tmp/report.xlsx
+
+    - name: Check for Critical Failures
+      run: |
+        python3 -c "
+        import json, sys
+        data = json.load(open('.tmp/validation_results.json'))
+        criticals = data['summary']['severity_breakdown'].get('Critical', 0)
+        print(f'Critical errors: {criticals}')
+        sys.exit(1) if criticals > 0 else sys.exit(0)
+        "
+
+    - name: Upload Report Artifact
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: compliance-report
+        path: .tmp/report.xlsx

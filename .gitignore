@@ -1,0 +1,12 @@
+build/
+.tmp/
+*.o
+*.a
+compile_commands.json
+# leftovers from an old in-source CMake configure
+CMakeFiles/
+_deps/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+CTestTestfile.cmake
